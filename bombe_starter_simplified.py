@@ -111,14 +111,27 @@ def _core_tables(order: tuple[str, str, str], positions: str, last_index: int) -
     No plugboard. Rotor stepping occurs once BEFORE each table is sampled.
     It reuses Phase 1's public Rotor interface, not private machine fields.
     """
-    # TODO 4: Construct three Phase 1 Rotor objects and a Reflector.
-    # For i in range(last_index + 1):
-    #   * check notch states BEFORE movement
-    #   * advance the necessary rotors
-    #   * for every contact x=0..25, calculate rotor-only transformation
-    #     R_i(x) using forward rotor trip, reflector, backward rotor trip
-    # Return a list of length last_index+1, each a tuple of 26 indices.
-    raise NotImplementedError('TODO 4: _core_tables')
+    left, middle, right = [Rotor(name, *ROTOR_SPECS[name], position=letter)
+                           for name, letter in zip(order, positions)]
+    reflector = Reflector(REFLECTOR_B)
+    tables = []
+    for _ in range(last_index + 1):
+        m, r = middle.at_notch, right.at_notch
+        if m:
+            left.advance(); middle.advance()
+        elif r:
+            middle.advance()
+        right.advance()
+        row = []
+        for x in range(26):
+            for rotor in (right, middle, left):
+                x = rotor.forward(x)
+            x = reflector.reflect(x)
+            for rotor in (left, middle, right):
+                x = rotor.backward(x)
+            row.append(x)
+        tables.append(tuple(row))
+    return tables
 
 
 def _assign(mapping: dict[str, str], a: str, b: str) -> bool:
@@ -203,15 +216,36 @@ class BombeSimulator:
         An unvisited edge remains UNCHECKED; a success is a *possible* stop,
         not proof that a complete plugboard consistent with the crib exists.
         """
-        # TODO 5: Build rotor-only permutation tables with _core_tables.
-        # Let S be the unknown reciprocal plugboard, R_i the rotor+reflector
-        # core at absolute index i: S(C_i) = R_i(S(P_i)).
-        # Begin with S(test_letter)=guessed_partner and its reciprocal.
-        # Propagate until nothing new is learned. Contradictions must raise
-        # ValueError. Reject > max_pairs nontrivial swaps.
-        # Return partial mapping, pair list, fixed letters, and counts of
-        # checked / unresolved menu edges (see instructor specification).
-        raise NotImplementedError('TODO 5: BombeSimulator.propagate')
+        tables = _core_tables(order, positions, max(i for i, _, _ in menu.edges))
+        mapping: dict[str, str] = {}
+
+        def add(a, b):
+            changed = _assign(mapping, a, b)
+            if _pair_count(mapping) > max_pairs:
+                raise ValueError('Too many plugboard pairs')
+            return changed
+
+        def core(index, letter):
+            return ALPHABET[tables[index][ALPHABET.index(letter)]]
+
+        add(test_letter, guessed_partner)
+        changed = True
+        while changed:
+            changed = False
+            for index, plain, cipher in menu.edges:
+                if plain in mapping:
+                    changed |= add(cipher, core(index, mapping[plain]))
+                if cipher in mapping:
+                    changed |= add(plain, core(index, mapping[cipher]))
+
+        checked = sum(1 for _, p, c in menu.edges if p in mapping and c in mapping)
+        return {
+            'mapping': dict(mapping),
+            'pairs': tuple(sorted(a + b for a, b in mapping.items() if a < b)),
+            'fixed': tuple(sorted(a for a, b in mapping.items() if a == b)),
+            'checked_edges': checked,
+            'unresolved_edges': len(menu.edges) - checked,
+        }
 
     def run_menu(self, menu: CribMenu, order: tuple[str, str, str],
                  positions_to_try, test_letter: str | None = None,
