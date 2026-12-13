@@ -255,10 +255,20 @@ class BombeSimulator:
         Recommended initial exercise: supply 2-5 possible initial windows, NOT
         all 17,576. The optional partner list enables a classroom hypothesis.
         """
-        # TODO 6: For each candidate starting window and each hypothesized
-        # partner, call propagate(). Discard contradictions and report all
-        # surviving partial hypotheses. Never claim they are complete keys.
-        raise NotImplementedError('TODO 6: BombeSimulator.run_menu')
+        if test_letter is None:
+            test_letter = menu.suggested_test_letter()
+        stops = []
+        for positions in positions_to_try:
+            for partner in partners:
+                try:
+                    info = self.propagate(menu, order, positions,
+                                          test_letter, partner, max_pairs)
+                except ValueError:
+                    continue  # contradiction: this hypothesis is impossible
+                stops.append({'order': tuple(order), 'positions': positions,
+                              'test_letter': test_letter,
+                              'guessed_partner': partner, **info})
+        return stops
 
 
 class CandidateChecker:
@@ -272,10 +282,11 @@ class CandidateChecker:
         self._ciphertext = normalize(ciphertext)
 
     def check(self, order: tuple[str, str, str], positions: str, pairs=()) -> dict:
-        # TODO 7: Build a fresh completed Phase 1 machine with ALL proposed
-        # plugboard pairs, decrypt the ciphertext, and check its crib slice.
-        # Return a dict matching the documented instructor interface.
-        raise NotImplementedError('TODO 7: CandidateChecker.check')
+        machine = make_machine(positions=positions, order=order, pairs=pairs)
+        plaintext = machine.process_text(self._ciphertext)
+        start = self.menu.offset
+        found = plaintext[start:start + len(self.menu.crib)]
+        return {'matches_crib': found == self.menu.crib, 'plaintext': plaintext}
 
 
 def main():
